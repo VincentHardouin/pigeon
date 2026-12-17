@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.1](https://github.com/VincentHardouin/pigeon/compare/v1.1.0...v1.1.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **plugin:** log why gatttool rejected each candidate ([0457ebd](https://github.com/VincentHardouin/pigeon/commit/0457ebd8865df0601c7499f588f77f1f1c5ab91f))
+* **plugin:** recover when bluetoothd refuses to scan ([c304132](https://github.com/VincentHardouin/pigeon/commit/c3041326b3137bd8a1dfcf48b16ac8f2697aa40a))
+* **plugin:** restart Bluetooth when bluetoothd refuses to scan ([056f632](https://github.com/VincentHardouin/pigeon/commit/056f6321ea9fb5e56d6dc0c1ede274a589e8956e))
+
 ## [1.1.0](https://github.com/VincentHardouin/pigeon/compare/v1.0.0...v1.1.0) (2026-11-22)
 
 
