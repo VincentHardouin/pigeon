@@ -28,7 +28,15 @@ log() { echo "$(date +%H:%M:%S) $*"; }
 if ps | grep -q '[b]luetoothd'; then WAS_ON=1; else WAS_ON=0; /ebrmain/bin/netagent bt on; sleep 8; fi
 bt_restore() { [ $WAS_ON = 1 ] || /ebrmain/bin/netagent bt off; }
 
-(echo "scan on"; sleep 10; echo "scan off"; echo "devices"; echo "quit") | bluetoothctl 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' > /tmp/pigeon-scan.log
+scan() { (echo "scan on"; sleep 10; echo "scan off"; echo "devices"; echo "quit") | bluetoothctl 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' > /tmp/pigeon-scan.log; }
+scan
+# With Bluetooth left on since boot, bluetoothd can refuse every scan ("InProgress") while nothing is scanning;
+# only restarting Bluetooth clears it (observed 17 December 2026).
+if grep -q 'Error.InProgress' /tmp/pigeon-scan.log; then
+    log "scan refusé : redémarrage du Bluetooth"
+    /ebrmain/bin/netagent bt off; sleep 3; /ebrmain/bin/netagent bt on; sleep 8
+    scan
+fi
 ADDR_RE='([0-9A-F]{2}:){5}[0-9A-F]{2}'
 cp /tmp/pigeon-scan.log "$DIR/last-scan.log"
 # Order: the app advertising under its own name (foreground), last iPhone that worked,
@@ -59,8 +67,10 @@ log "candidats: $(echo $CANDIDATES)"
 # (battery, device info) and make the iPhone ask to pair on every sync.
 send_to() {
     # A device that is not connectable only fails at the timeout: keep it short, a real connection takes a second or two.
-    H=$(timeout 10 gatttool -t random -b "$1" --characteristics --uuid=$CHAR 2>&1 | sed -n 's/.*char value handle = \(0x[0-9a-f]*\).*/\1/p')
-    [ -n "$H" ] || { echo "pas d'app Pigeon"; return 1; }
+    out=$(timeout 10 gatttool -t random -b "$1" --characteristics --uuid=$CHAR 2>&1)
+    H=$(echo "$out" | sed -n 's/.*char value handle = \(0x[0-9a-f]*\).*/\1/p')
+    # Keep gatttool's reason: an instant refusal and a missing service need different fixes.
+    [ -n "$H" ] || { echo "pas d'app Pigeon : $(echo "$out" | tail -n 1)"; return 1; }
     while read -r line; do
         # A write was once refused ("unlikely error") then accepted unchanged on the next sync: retry before giving up.
         for try in 1 2; do
