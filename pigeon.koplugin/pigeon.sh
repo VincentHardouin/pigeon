@@ -59,8 +59,10 @@ log "candidats: $(echo $CANDIDATES)"
 # (battery, device info) and make the iPhone ask to pair on every sync.
 send_to() {
     # A device that is not connectable only fails at the timeout: keep it short, a real connection takes a second or two.
-    H=$(timeout 10 gatttool -t random -b "$1" --characteristics --uuid=$CHAR 2>&1 | sed -n 's/.*char value handle = \(0x[0-9a-f]*\).*/\1/p')
-    [ -n "$H" ] || { echo "pas d'app Pigeon"; return 1; }
+    out=$(timeout 10 gatttool -t random -b "$1" --characteristics --uuid=$CHAR 2>&1)
+    H=$(echo "$out" | sed -n 's/.*char value handle = \(0x[0-9a-f]*\).*/\1/p')
+    # Keep gatttool's reason: an instant refusal and a missing service need different fixes.
+    [ -n "$H" ] || { echo "pas d'app Pigeon : $(echo "$out" | tail -n 1)"; return 1; }
     while read -r line; do
         # A write was once refused ("unlikely error") then accepted unchanged on the next sync: retry before giving up.
         for try in 1 2; do
