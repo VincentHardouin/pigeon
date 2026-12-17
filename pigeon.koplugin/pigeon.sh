@@ -28,7 +28,15 @@ log() { echo "$(date +%H:%M:%S) $*"; }
 if ps | grep -q '[b]luetoothd'; then WAS_ON=1; else WAS_ON=0; /ebrmain/bin/netagent bt on; sleep 8; fi
 bt_restore() { [ $WAS_ON = 1 ] || /ebrmain/bin/netagent bt off; }
 
-(echo "scan on"; sleep 10; echo "scan off"; echo "devices"; echo "quit") | bluetoothctl 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' > /tmp/pigeon-scan.log
+scan() { (echo "scan on"; sleep 10; echo "scan off"; echo "devices"; echo "quit") | bluetoothctl 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' > /tmp/pigeon-scan.log; }
+scan
+# With Bluetooth left on since boot, bluetoothd can refuse every scan ("InProgress") while nothing is scanning;
+# only restarting Bluetooth clears it (observed 17 December 2026).
+if grep -q 'Error.InProgress' /tmp/pigeon-scan.log; then
+    log "scan refusé : redémarrage du Bluetooth"
+    /ebrmain/bin/netagent bt off; sleep 3; /ebrmain/bin/netagent bt on; sleep 8
+    scan
+fi
 ADDR_RE='([0-9A-F]{2}:){5}[0-9A-F]{2}'
 cp /tmp/pigeon-scan.log "$DIR/last-scan.log"
 # Order: the app advertising under its own name (foreground), last iPhone that worked,
