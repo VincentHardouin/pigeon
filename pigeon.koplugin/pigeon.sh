@@ -13,7 +13,8 @@ CHAR=1fd42b59-27a4-49f9-b36b-c1d0f9c445b2
 LOCK=/tmp/pigeon.pid
 
 [ -s "$OUTBOX" ] || exit 0
-if [ -f $LOCK ] && kill -0 "$(cat $LOCK)" 2>/dev/null; then exit 0; fi
+# A run that restarts itself after sleep keeps its PID and so its own lock.
+if [ -f $LOCK ] && [ "$(cat $LOCK)" != $$ ] && kill -0 "$(cat $LOCK)" 2>/dev/null; then exit 0; fi
 echo $$ > $LOCK
 # sync.log only holds the last run: keep the previous ones to diagnose a failure after the fact.
 trap 'cat "$LOG" >> "$HISTORY"; tail -n 300 "$HISTORY" > "$HISTORY.tmp" && mv "$HISTORY.tmp" "$HISTORY"; rm -f $LOCK' EXIT
@@ -26,7 +27,21 @@ log() { echo "$(date +%H:%M:%S) $*"; }
 
 # Leave Bluetooth as the user had it.
 if ps | grep -q '[b]luetoothd'; then WAS_ON=1; else WAS_ON=0; /ebrmain/bin/netagent bt on; sleep 8; fi
+# After a restart, the first run is the one that saw how the user had left Bluetooth.
+WAS_ON=${PIGEON_WAS_ON:-$WAS_ON}
 bt_restore() { [ $WAS_ON = 1 ] || /ebrmain/bin/netagent bt off; }
+
+# The device can fall asleep mid-run; on wake the resume sync finds this run's lock and exits,
+# while this run goes on with stale addresses and a dead Bluetooth chip. A normal run takes
+# under 3 minutes: past 5, it slept, so start over once with Bluetooth reset.
+START=$(date +%s)
+restart_if_slept() {
+    [ $(( $(date +%s) - START )) -gt 300 ] && [ -z "$PIGEON_RESTARTED" ] || return 0
+    log "veille pendant la sync : nouvel essai"
+    cat "$LOG" >> "$HISTORY"
+    /ebrmain/bin/netagent bt off
+    PIGEON_RESTARTED=1 PIGEON_WAS_ON=$WAS_ON exec sh "$0" "$DIR"
+}
 
 scan() { (echo "scan on"; sleep 10; echo "scan off"; echo "devices"; echo "quit") | bluetoothctl 2>&1 | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' > /tmp/pigeon-scan.log; }
 scan
@@ -85,6 +100,7 @@ send_to() {
 }
 
 for a in $CANDIDATES; do
+    restart_if_slept
     log "essai $a"
     if send_to "$a"; then
         echo "$a" > "$LAST_ADDR_FILE"
@@ -95,6 +111,9 @@ for a in $CANDIDATES; do
         exit 0
     fi
 done
+restart_if_slept
 log "ECHEC : iPhone introuvable"
+# last-scan.log is overwritten by the next run: keep the scan of the last failure to see what the iPhone advertised.
+cp /tmp/pigeon-scan.log "$DIR/failed-scan.log"
 echo FAIL > "$STATUS"
 bt_restore
