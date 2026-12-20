@@ -96,5 +96,7 @@ for a in $CANDIDATES; do
     fi
 done
 log "ECHEC : iPhone introuvable"
+# last-scan.log is overwritten by the next run: keep the scan of the last failure to see what the iPhone advertised.
+cp /tmp/pigeon-scan.log "$DIR/failed-scan.log"
 echo FAIL > "$STATUS"
 bt_restore
